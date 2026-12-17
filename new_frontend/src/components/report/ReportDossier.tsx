@@ -11,6 +11,9 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import { AnalyzeResponse } from '../../types';
+import { FullReport } from './FullReport';
+import { SpecialistBrief } from './SpecialistBrief';
+import { downloadReportPdf } from './exportPdf';
 
 interface ReportDossierProps {
   report: AnalyzeResponse;
@@ -29,21 +32,23 @@ const AGENT_ICONS: Record<string, string> = {
 export const ReportDossier: React.FC<ReportDossierProps> = ({ report, onReset }) => {
   const [activeTab, setActiveTab] = useState<number>(0);
   const [expandedBriefs, setExpandedBriefs] = useState<Record<string, boolean>>({});
+  const [exportError, setExportError] = useState('');
+  const [exporting, setExporting] = useState(false);
 
   const toggleBrief = (name: string) => {
     setExpandedBriefs((prev) => ({ ...prev, [name]: !prev[name] }));
   };
 
-  const handleDownloadMarkdown = () => {
-    const blob = new Blob([report.raw_markdown || ''], { type: 'text/markdown;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `finpilot_${report.ticker || 'EQUITY'}_report.md`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+  const handleDownloadPdf = async () => {
+    setExportError('');
+    setExporting(true);
+    try {
+      await downloadReportPdf(report.raw_markdown || '', report.ticker || 'EQUITY');
+    } catch (error) {
+      setExportError(error instanceof Error ? error.message : 'Could not generate the PDF.');
+    } finally {
+      setExporting(false);
+    }
   };
 
   const tabs = [
@@ -90,11 +95,12 @@ export const ReportDossier: React.FC<ReportDossierProps> = ({ report, onReset })
 
           <button
             type="button"
-            onClick={handleDownloadMarkdown}
+            onClick={handleDownloadPdf}
+            disabled={exporting || !report.raw_markdown}
             className="inline-flex items-center px-3.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-semibold transition-colors"
           >
             <Download className="w-3.5 h-3.5 mr-1 text-slate-500" />
-            <span>Export .md</span>
+            <span>{exporting ? 'Preparing PDF…' : 'Download PDF'}</span>
           </button>
 
           {onReset && (
@@ -108,6 +114,8 @@ export const ReportDossier: React.FC<ReportDossierProps> = ({ report, onReset })
           )}
         </div>
       </div>
+
+      {exportError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{exportError}</p>}
 
       {/* Agent Pipeline Summary Card */}
       <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-3">
@@ -163,7 +171,7 @@ export const ReportDossier: React.FC<ReportDossierProps> = ({ report, onReset })
             key={idx}
             type="button"
             onClick={() => setActiveTab(idx)}
-            className={`px-4 py-2.5 text-xs font-semibold rounded-t-lg transition-colors flex items-center whitespace-nowrap ${
+            className={`px-4 py-2.5 text-sm font-semibold rounded-t-lg transition-colors flex items-center whitespace-nowrap ${
               activeTab === idx
                 ? 'bg-white text-blue-700 border-t-2 border-blue-600 border-x border-slate-200 font-bold shadow-xs'
                 : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'
@@ -181,27 +189,27 @@ export const ReportDossier: React.FC<ReportDossierProps> = ({ report, onReset })
           <div className="space-y-6">
             {report.investor_profile && (
               <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-blue-700">
+                <span className="text-sm font-bold uppercase tracking-wider text-blue-700">
                   Investor Mandate
                 </span>
-                <p className="text-xs text-slate-700 leading-relaxed">
+                <p className="text-base text-slate-700 leading-relaxed">
                   {report.investor_profile}
                 </p>
               </div>
             )}
 
             <div className="space-y-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              <span className="text-sm font-bold uppercase tracking-wider text-slate-500">
                 Executive Summary
               </span>
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-800 leading-relaxed whitespace-pre-line">
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-base text-slate-800 leading-relaxed whitespace-pre-line">
                 {report.executive_summary}
               </div>
             </div>
 
             {report.key_metrics && Object.keys(report.key_metrics).length > 0 && (
               <div className="space-y-3">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                <span className="text-sm font-bold uppercase tracking-wider text-slate-500">
                   Verified Key Metrics (yfinance)
                 </span>
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
@@ -210,8 +218,8 @@ export const ReportDossier: React.FC<ReportDossierProps> = ({ report, onReset })
                       key={key}
                       className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex flex-col justify-between"
                     >
-                      <span className="text-[11px] text-slate-500">{key}</span>
-                      <span className="text-sm font-bold text-slate-900 mt-1 font-mono">
+                      <span className="text-sm text-slate-500">{key}</span>
+                      <span className="text-base font-bold text-slate-900 mt-1 font-mono">
                         {val}
                       </span>
                     </div>
@@ -221,7 +229,7 @@ export const ReportDossier: React.FC<ReportDossierProps> = ({ report, onReset })
             )}
 
             {report.data_availability && (
-              <div className="text-[11px] text-slate-500 bg-slate-50 p-3 rounded-lg border border-slate-200">
+              <div className="text-sm text-slate-500 bg-slate-50 p-3 rounded-lg border border-slate-200">
                 <span className="font-semibold text-slate-700">Data Availability: </span>
                 {report.data_availability}
               </div>
@@ -238,7 +246,7 @@ export const ReportDossier: React.FC<ReportDossierProps> = ({ report, onReset })
                 Technical Analysis & Momentum Outlook
               </h3>
             </div>
-            <div className="p-5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-800 leading-relaxed whitespace-pre-line">
+            <div className="p-5 rounded-xl bg-slate-50 border border-slate-200 text-base text-slate-800 leading-relaxed whitespace-pre-line">
               {report.technical_outlook || 'No technical analysis available.'}
             </div>
           </div>
@@ -254,17 +262,17 @@ export const ReportDossier: React.FC<ReportDossierProps> = ({ report, onReset })
                   Fundamental View & Financial Health
                 </h3>
               </div>
-              <div className="p-5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-800 leading-relaxed whitespace-pre-line">
+              <div className="p-5 rounded-xl bg-slate-50 border border-slate-200 text-base text-slate-800 leading-relaxed whitespace-pre-line">
                 {report.fundamental_view || 'No fundamental analysis available.'}
               </div>
             </div>
 
             {report.valuation_view && (
               <div className="space-y-2 pt-4 border-t border-slate-100">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                <h4 className="text-sm font-bold uppercase tracking-wider text-slate-500">
                   Valuation Multiples & DCF Context
                 </h4>
-                <div className="p-5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-800 leading-relaxed whitespace-pre-line">
+                <div className="p-5 rounded-xl bg-slate-50 border border-slate-200 text-base text-slate-800 leading-relaxed whitespace-pre-line">
                   {report.valuation_view}
                 </div>
               </div>
@@ -282,17 +290,17 @@ export const ReportDossier: React.FC<ReportDossierProps> = ({ report, onReset })
                   News Sentiment & Market Narrative
                 </h3>
               </div>
-              <div className="p-5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-800 leading-relaxed whitespace-pre-line">
+              <div className="p-5 rounded-xl bg-slate-50 border border-slate-200 text-base text-slate-800 leading-relaxed whitespace-pre-line">
                 {report.news_sentiment || 'No news sentiment available.'}
               </div>
             </div>
 
             {report.sources && report.sources.length > 0 && (
               <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                <span className="text-sm font-bold uppercase tracking-wider text-slate-500">
                   Data Sources Actually Referenced
                 </span>
-                <ul className="space-y-1 text-xs text-slate-700 list-disc list-inside">
+                <ul className="space-y-1 text-sm text-slate-700 list-disc list-inside">
                   {report.sources.map((s, idx) => (
                     <li key={idx}>{s}</li>
                   ))}
@@ -311,7 +319,7 @@ export const ReportDossier: React.FC<ReportDossierProps> = ({ report, onReset })
                 Institutional Risk Register & Sensitivities
               </h3>
             </div>
-            <div className="p-5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-800 leading-relaxed whitespace-pre-line">
+            <div className="p-5 rounded-xl bg-slate-50 border border-slate-200 text-base text-slate-800 leading-relaxed whitespace-pre-line">
               {report.risk_assessment || 'No risk assessment available.'}
             </div>
           </div>
@@ -327,17 +335,17 @@ export const ReportDossier: React.FC<ReportDossierProps> = ({ report, onReset })
                   Final Synthesis & Verdict
                 </h3>
               </div>
-              <div className="p-5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-800 leading-relaxed whitespace-pre-line font-medium">
+              <div className="p-5 rounded-xl bg-slate-50 border border-slate-200 text-base text-slate-800 leading-relaxed whitespace-pre-line font-medium">
                 {report.final_verdict || 'No verdict available.'}
               </div>
             </div>
 
             {report.scenario_analysis && (
               <div className="space-y-2 pt-2 border-t border-slate-100">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                <h4 className="text-sm font-bold uppercase tracking-wider text-slate-500">
                   Scenario Analysis (Base / Bull / Bear)
                 </h4>
-                <div className="p-5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 leading-relaxed whitespace-pre-line">
+                <div className="p-5 rounded-xl bg-slate-50 border border-slate-200 text-base text-slate-700 leading-relaxed whitespace-pre-line">
                   {report.scenario_analysis}
                 </div>
               </div>
@@ -345,16 +353,16 @@ export const ReportDossier: React.FC<ReportDossierProps> = ({ report, onReset })
 
             {report.catalysts_to_watch && (
               <div className="space-y-2 pt-2 border-t border-slate-100">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                <h4 className="text-sm font-bold uppercase tracking-wider text-slate-500">
                   Catalysts to Watch & Invalidation Triggers
                 </h4>
-                <div className="p-5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 leading-relaxed whitespace-pre-line">
+                <div className="p-5 rounded-xl bg-slate-50 border border-slate-200 text-base text-slate-700 leading-relaxed whitespace-pre-line">
                   {report.catalysts_to_watch}
                 </div>
               </div>
             )}
 
-            <div className="text-[11px] text-slate-400 italic pt-2 border-t border-slate-100">
+            <div className="text-sm text-slate-400 italic pt-2 border-t border-slate-100">
               {report.disclaimer ||
                 'This report is for informational purposes only and does not constitute financial advice.'}
             </div>
@@ -366,29 +374,29 @@ export const ReportDossier: React.FC<ReportDossierProps> = ({ report, onReset })
           <div className="space-y-6">
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="text-sm font-bold text-slate-900">Structured Research Note (Markdown)</h3>
-                <p className="text-xs text-slate-500">Complete raw markdown output compiled by the Synthesis Agent</p>
+                <h3 className="text-lg font-bold text-slate-900">Full Research Report</h3>
+                <p className="mt-1 text-sm text-slate-500">Explore the complete analysis and supporting research.</p>
               </div>
 
               <button
                 type="button"
-                onClick={handleDownloadMarkdown}
-                className="inline-flex items-center px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs transition-colors shadow-xs"
+                onClick={handleDownloadPdf}
+                disabled={exporting || !report.raw_markdown}
+                className="inline-flex items-center px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm transition-colors shadow-xs"
               >
                 <Download className="w-4 h-4 mr-1.5" />
-                <span>Download Report (.md)</span>
+                <span>{exporting ? 'Preparing PDF…' : 'Download PDF'}</span>
               </button>
             </div>
 
-            <pre className="p-4 rounded-xl bg-slate-900 text-slate-100 font-mono text-xs overflow-x-auto whitespace-pre-wrap max-h-[500px] leading-relaxed shadow-xs">
-              {report.raw_markdown || 'No markdown output generated.'}
-            </pre>
+            <FullReport markdown={report.raw_markdown || ''} />
 
             {report.research_briefs && Object.keys(report.research_briefs).length > 0 && (
               <div className="space-y-3 pt-4 border-t border-slate-100">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                  🔬 Raw Specialist Analyst Briefs
-                </h4>
+                <div>
+                  <h4 className="text-lg font-bold text-slate-900">Specialist research briefs</h4>
+                  <p className="mt-1 text-sm text-slate-500">Explore the individual analyses that informed the full report.</p>
+                </div>
                 <div className="space-y-2">
                   {Object.entries(report.research_briefs).map(([name, brief]) => {
                     const isOpen = Boolean(expandedBriefs[name]);
@@ -400,7 +408,8 @@ export const ReportDossier: React.FC<ReportDossierProps> = ({ report, onReset })
                         <button
                           type="button"
                           onClick={() => toggleBrief(name)}
-                          className="w-full px-4 py-3 text-left flex items-center justify-between text-xs font-bold text-slate-800 hover:bg-slate-100 transition-colors"
+                          aria-expanded={isOpen}
+                          className="w-full px-4 py-3 text-left flex items-center justify-between text-sm font-bold text-slate-800 hover:bg-slate-100 transition-colors"
                         >
                           <span className="flex items-center space-x-2">
                             <span>{AGENT_ICONS[name] || '🔬'}</span>
@@ -413,8 +422,8 @@ export const ReportDossier: React.FC<ReportDossierProps> = ({ report, onReset })
                           )}
                         </button>
                         {isOpen && (
-                          <div className="p-4 border-t border-slate-200 text-xs text-slate-700 leading-relaxed whitespace-pre-line bg-white">
-                            {brief}
+                          <div className="p-5 sm:p-6 border-t border-slate-200 bg-white">
+                            <SpecialistBrief content={brief} />
                           </div>
                         )}
                       </div>

@@ -35,9 +35,12 @@ Anything that cannot be sourced is reported as explicitly unavailable.
 
 import asyncio
 import json
+import logging
 import os
 import re
 import statistics
+import time
+import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -65,6 +68,7 @@ except Exception:  # pragma: no cover - import guard only
     _YF_AVAILABLE = False
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 # --- Model allocation -------------------------------------------------------
@@ -1074,7 +1078,7 @@ def _stage_risk(request: AnalyzeRequest, md: Dict[str, Any]) -> Dict[str, str]:
 
 
 async def _run_research(
-    request: AnalyzeRequest, md: Dict[str, Any]
+    request: AnalyzeRequest, md: Dict[str, Any], progress=None
 ) -> List[Dict[str, str]]:
     """Run the five research stages concurrently, tolerating individual failures."""
 
@@ -1086,28 +1090,26 @@ async def _run_research(
         ("Risk Assessment Agent", _stage_risk),
     ]
 
-    results = await asyncio.gather(
-        *(asyncio.to_thread(fn, request, md) for _, fn in stages),
-        return_exceptions=True,
-    )
-
-    output: List[Dict[str, str]] = []
-    for (name, _), result in zip(stages, results):
-        if isinstance(result, Exception):
-            output.append(
-                {
+    async def run_stage(name, fn):
+        if progress:
+            progress(name, 'running', '')
+        try:
+            result = await asyncio.to_thread(fn, request, md)
+        except Exception as exc:
+            result = {
                     "name": name,
                     "status": "failed",
-                    "summary": f"Stage could not complete: {result}",
+                    "summary": f"Stage could not complete: {exc}",
                     "brief": (
                         f"{name} produced no output; treat this dimension "
                         "as unresearched."
                     ),
                 }
-            )
-        else:
-            output.append(result)
-    return output
+        if progress:
+            progress(name, result['status'], result['summary'])
+        return result
+
+    return await asyncio.gather(*(run_stage(name, fn) for name, fn in stages))
 
 
 # ---------------------------------------------------------------------------
@@ -1443,19 +1445,7 @@ def _render_markdown(
 # ---------------------------------------------------------------------------
 
 
-@router.post(
-    "/analyze",
-    response_model=AnalyzeResponse,
-    summary="Run a full multi-stage AI research pipeline",
-    description=(
-        "Resolves the instrument, retrieves verified yfinance market data and "
-        "computes indicators, runs five specialist research stages concurrently, "
-        "then synthesises a long-form structured investment research report. "
-        "This demo path bypasses the LangGraph pipeline entirely."
-    ),
-    operation_id="demoAnalyzeCompany",
-)
-async def analyze_company(request: AnalyzeRequest) -> AnalyzeResponse:
+async def _analyze_company(request: AnalyzeRequest, progress=None) -> AnalyzeResponse:
     """Run the research pipeline and return a synthesised research note."""
 
     # --- Stage 0: resolve instrument + collect verified data --------------
@@ -1470,7 +1460,7 @@ async def analyze_company(request: AnalyzeRequest) -> AnalyzeResponse:
 
     # --- Stages 1-5: concurrent specialist research -----------------------
     try:
-        briefs = await _run_research(request, market_data)
+        briefs = await _run_research(request, market_data, progress) if progress else await _run_research(request, market_data)
     except HTTPException:
         raise
     except Exception as exc:
@@ -1490,7 +1480,11 @@ async def analyze_company(request: AnalyzeRequest) -> AnalyzeResponse:
         request, market_data, briefs, resolution_notes
     )
 
+    if progress:
+        progress('Synthesis Agent', 'running', '')
     data: Dict[str, Any] = await _run_synthesis(synthesis_prompt)
+    if progress:
+        progress('Synthesis Agent', 'completed', 'Report assembled.')
 
     final_ticker = data.get("ticker") or ticker or "N/A"
     final_company = (
@@ -1553,3 +1547,52 @@ async def analyze_company(request: AnalyzeRequest) -> AnalyzeResponse:
         sources=[str(s) for s in sources],
         research_briefs={b["name"]: b["brief"] for b in briefs},
     )
+
+
+@router.post('/analyze', response_model=AnalyzeResponse, operation_id='demoAnalyzeCompany')
+async def analyze_company(request: AnalyzeRequest) -> AnalyzeResponse:
+    return await _analyze_company(request)
+
+
+# Jobs are held in this process only; restarting the server clears them.
+_analysis_jobs: Dict[str, Dict[str, Any]] = {}
+_JOB_TTL_SECONDS = 3600
+_STAGE_NAMES = ('Conversation Agent', 'Technical Analyst', 'Fundamental Analyst',
+                'News & Sentiment Agent', 'Risk Assessment Agent', 'Synthesis Agent')
+
+
+@router.post('/analysis-jobs', status_code=202)
+async def start_analysis_job(request: AnalyzeRequest):
+    now = time.monotonic()
+    for key, job in list(_analysis_jobs.items()):
+        if job.get('finished_at') and now - job['finished_at'] > _JOB_TTL_SECONDS:
+            del _analysis_jobs[key]
+    job_id = uuid.uuid4().hex
+    job = {'status': 'running', 'stages': {name: {'name': name, 'status': 'queued', 'summary': ''} for name in _STAGE_NAMES}, 'report': None, 'error': None}
+    _analysis_jobs[job_id] = job
+
+    def progress(name, stage_status, summary):
+        job['stages'][name] = {'name': name, 'status': stage_status, 'summary': summary}
+
+    async def run():
+        try:
+            report = await _analyze_company(request, progress)
+            job['report'] = report.model_dump()
+            job['status'] = 'completed'
+        except Exception as exc:
+            logger.exception('Analysis job failed')
+            job['status'] = 'failed'
+            job['error'] = str(exc.detail) if isinstance(exc, HTTPException) else 'Analysis failed. Check the backend logs.'
+        finally:
+            job['finished_at'] = time.monotonic()
+
+    asyncio.create_task(run())
+    return {'job_id': job_id}
+
+
+@router.get('/analysis-jobs/{job_id}')
+async def get_analysis_job(job_id: str):
+    job = _analysis_jobs.get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail='Analysis job not found or server restarted.')
+    return {'status': job['status'], 'stages': list(job['stages'].values()), 'report': job['report'], 'error': job['error']}

@@ -1,4 +1,4 @@
-import { ClarifyRequest, ClarifyResponse, AnalyzeRequest, AnalyzeResponse } from '../types';
+import { ClarifyRequest, ClarifyResponse, AnalyzeRequest, AnalyzeResponse, AgentStatus } from '../types';
 
 const API_BASE = '/api/v1';
 
@@ -33,6 +33,15 @@ async function handleResponse<T>(res: Response): Promise<T> {
 }
 
 export const apiService = {
+  async startAnalysisJob(payload: AnalyzeRequest): Promise<{ job_id: string }> {
+    return handleResponse(await fetch(`${API_BASE}/demo/analysis-jobs`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+    }));
+  },
+
+  async getAnalysisJob(id: string, signal?: AbortSignal): Promise<{ status: 'running' | 'completed' | 'failed'; stages: AgentStatus[]; report: AnalyzeResponse | null; error: string | null }> {
+    return handleResponse(await fetch(`${API_BASE}/demo/analysis-jobs/${encodeURIComponent(id)}`, { signal }));
+  },
   /**
    * Clarify a user query to extract questions and detected stock/company
    */

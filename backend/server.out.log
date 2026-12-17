@@ -1,0 +1,4 @@
+2026-12-17 19:10:15 | INFO    | app.main | Starting FinPilot backend service...
+2026-12-17 19:10:24 | INFO    | app.middleware.request | GET /health -> 200 (9.75ms)
+2026-12-17 19:12:51 | INFO    | app.middleware.request | GET /health -> 200 (0.92ms)
+2026-12-17 19:13:05 | INFO    | app.middleware.request | GET /health -> 200 (0.86ms)

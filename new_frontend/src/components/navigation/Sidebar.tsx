@@ -8,11 +8,9 @@ import {
   FolderLock,
   UserCheck,
   ShieldAlert,
-  LogOut,
   X,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { useAuth } from '../../context/AuthContext';
 
 interface SidebarProps {
   onClose?: () => void;
@@ -21,15 +19,6 @@ interface SidebarProps {
 
 export const Sidebar: React.FC<SidebarProps> = ({ onClose, className = '' }) => {
   const { profile, storedReports } = useApp();
-  const { user, signOut } = useAuth();
-
-  const handleSignOut = async () => {
-    try {
-      await signOut();
-    } catch (err) {
-      console.error('Failed to sign out:', err);
-    }
-  };
 
   const navItems = [
     {
@@ -78,9 +67,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, className = '' }) => 
           <div>
             <div className="text-base font-bold text-slate-900 tracking-tight flex items-center">
               FinPilot
-              <span className="ml-2 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">
-                Groq AI
-              </span>
             </div>
             <p className="text-[11px] text-slate-400">AI Financial Research</p>
           </div>
@@ -145,26 +131,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose, className = '' }) => 
           Capital: ${Number(profile.capital_amount || 50000).toLocaleString()}
         </div>
       </div>
-
-      {/* User Session & Sign Out */}
-      {user && (
-        <div className="px-3 pb-3 border-t border-slate-200">
-          <div className="pt-3 px-1 mb-2">
-            <p className="text-[11px] font-medium text-slate-500 truncate">
-              {user.email}
-            </p>
-          </div>
-          <button
-            type="button"
-            id="sidebar-sign-out-btn"
-            onClick={handleSignOut}
-            className="w-full flex items-center px-3 py-2 rounded-lg text-xs font-semibold text-red-600 hover:bg-red-50 transition-colors"
-          >
-            <LogOut className="w-4 h-4 mr-2 flex-shrink-0" />
-            Sign Out
-          </button>
-        </div>
-      )}
 
       {/* Regulatory Badge */}
       <div className="px-4 py-3 border-t border-slate-200 text-[10px] text-slate-400 flex items-center bg-slate-50">

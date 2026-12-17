@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { apiService } from '../services/api';
 import { useApp } from '../context/AppContext';
-import { AnalyzeResponse, AgentStatus } from '../types';
+import { AgentStatus } from '../types';
 import { ReportDossier } from '../components/report/ReportDossier';
 
 type FlowStage = 'query' | 'clarify' | 'analyzing' | 'done';
@@ -26,7 +26,7 @@ const AGENT_SPECS = [
   { name: 'Conversation Agent', desc: 'Parsing query and framing the investor mandate' },
   { name: 'Technical Analyst', desc: 'Fetching price history and computing RSI / MACD / moving averages' },
   { name: 'Fundamental Analyst', desc: 'Pulling valuation ratios, margins and balance-sheet data' },
-  { name: 'News & Sentiment Agent', desc: 'Searching reputable outlets for recent coverage' },
+  { name: 'News & Sentiment Agent', desc: 'Interpreting available provider headlines' },
   { name: 'Risk Assessment Agent', desc: 'Scoring market, sector, company and macro risk' },
 ];
 
@@ -58,9 +58,8 @@ export const NewAnalysisPage: React.FC = () => {
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Pacing animation state
-  const [activeAgentIndex, setActiveAgentIndex] = useState<number>(0);
-  const [synthesisState, setSynthesisState] = useState<'queued' | 'running' | 'done'>('queued');
+  const [agentStatuses, setAgentStatuses] = useState<AgentStatus[]>([]);
+  const [connectionMessage, setConnectionMessage] = useState('');
   const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
 
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -84,8 +83,9 @@ export const NewAnalysisPage: React.FC = () => {
     setDetectedCompany(null);
     setAnswers({});
     setErrorMsg(null);
-    setActiveAgentIndex(0);
-    setSynthesisState('queued');
+    sessionStorage.removeItem('finpilot-analysis-job');
+    setAgentStatuses([]);
+    setConnectionMessage('');
     setElapsedSeconds(0);
   };
 
@@ -114,8 +114,8 @@ export const NewAnalysisPage: React.FC = () => {
   const handleProceedToAnalysis = (skipAnswers = false) => {
     setErrorMsg(null);
     setStage('analyzing');
-    setActiveAgentIndex(0);
-    setSynthesisState('queued');
+    setAgentStatuses([]);
+    setConnectionMessage('');
     setElapsedSeconds(0);
 
     const clarifyPayload = skipAnswers
@@ -125,72 +125,82 @@ export const NewAnalysisPage: React.FC = () => {
     executePipeline(clarifyPayload);
   };
 
-  // Stage 3: Real Pipeline execution + paced UI
+  // Poll a background job; transient network errors never start another analysis.
   const executePipeline = async (clarifyAnswers: Record<string, string> | null) => {
     const controller = new AbortController();
     abortControllerRef.current = controller;
 
-    let apiResult: AnalyzeResponse | null = null;
-    let apiError: string | null = null;
-    let apiFinished = false;
-
-    // Background API call
-    apiService
-      .analyze(
-        {
+    let jobId: string;
+    try {
+      const job = await apiService.startAnalysisJob({
           query,
           clarification_answers: clarifyAnswers,
           ticker: detectedTicker,
           target_company: detectedCompany,
-        },
-        controller.signal,
-      )
-      .then((res) => {
-        apiResult = res;
-        apiFinished = true;
-      })
-      .catch((err) => {
-        if (err.name !== 'AbortError') {
-          apiError = err.message || 'Pipeline execution failed.';
-        }
-        apiFinished = true;
-      });
-
-    // Paced visual progression loop (matching Streamlit 4s per agent pacing)
-    const startTime = Date.now();
-    let currentAgent = 0;
-
-    const interval = setInterval(() => {
-      const elapsed = Math.floor((Date.now() - startTime) / 1000);
-      setElapsedSeconds(elapsed);
-
-      // Advance agent every 3 seconds while agents < 5
-      const targetAgent = Math.min(Math.floor(elapsed / 3), AGENT_SPECS.length);
-      setActiveAgentIndex(targetAgent);
-
-      if (targetAgent >= AGENT_SPECS.length) {
-        setSynthesisState('running');
-      }
-
-      // If backend finished
-      if (apiFinished) {
-        clearInterval(interval);
-
-        if (apiError) {
-          setErrorMsg(`Analysis failed: ${apiError}`);
-          setStage('query');
-        } else if (apiResult) {
-          setSynthesisState('done');
-          setActiveAgentIndex(AGENT_SPECS.length);
-          setActiveReport(apiResult);
-          saveReport(apiResult, query);
-          setTimeout(() => {
-            setStage('done');
-          }, 800);
-        }
-      }
-    }, 500);
+        });
+      jobId = job.job_id;
+    } catch (err: any) {
+      setErrorMsg(`Could not start analysis: ${err.message}. If the connection dropped, the request may still be running on the server.`);
+      setStage('query');
+      return;
+    }
+    if (controller.signal.aborted) return;
+    sessionStorage.setItem('finpilot-analysis-job', JSON.stringify({ id: jobId, query }));
+    await pollJob(jobId, query, controller);
   };
+
+  const pollJob = async (jobId: string, reportQuery: string, controller: AbortController) => {
+    const startTime = Date.now();
+    while (!controller.signal.aborted) {
+      setElapsedSeconds(Math.floor((Date.now() - startTime) / 1000));
+      try {
+        const job = await apiService.getAnalysisJob(jobId, controller.signal);
+        if (controller.signal.aborted) return;
+        setConnectionMessage('');
+        setAgentStatuses(job.stages);
+        if (job.status === 'completed' && job.report) {
+          sessionStorage.removeItem('finpilot-analysis-job');
+          setActiveReport(job.report);
+          saveReport(job.report, reportQuery);
+          setStage('done');
+          return;
+        }
+        if (job.status === 'failed') {
+          sessionStorage.removeItem('finpilot-analysis-job');
+          setErrorMsg(`Analysis failed: ${job.error || 'Unknown error'}`);
+          setStage('query');
+          return;
+        }
+      } catch (err: any) {
+        if (controller.signal.aborted) return;
+        if (err.status === 404) {
+          sessionStorage.removeItem('finpilot-analysis-job');
+          setErrorMsg('Analysis job is no longer available. The backend may have restarted.');
+          setStage('query');
+          return;
+        }
+        setConnectionMessage('Connection interrupted. Reconnecting to the same analysis…');
+      }
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+    }
+  };
+
+  useEffect(() => {
+    const saved = sessionStorage.getItem('finpilot-analysis-job');
+    if (!saved) return;
+    try {
+      const { id, query: savedQuery } = JSON.parse(saved);
+      if (typeof id !== 'string' || typeof savedQuery !== 'string') throw new Error('Invalid job');
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+      setQuery(savedQuery);
+      setStage('analyzing');
+      void pollJob(id, savedQuery, controller);
+      return () => controller.abort();
+    } catch {
+      sessionStorage.removeItem('finpilot-analysis-job');
+    }
+  }, []);
 
   return (
     <div className="space-y-8">
@@ -412,75 +422,23 @@ export const NewAnalysisPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Agents execution list */}
           <div className="divide-y divide-slate-200 bg-slate-50 rounded-xl border border-slate-200 p-4">
-            {AGENT_SPECS.map((ag, idx) => {
-              const icon = AGENT_ICONS[ag.name] || '🔄';
-              const isCompleted = idx < activeAgentIndex;
-              const isRunning = idx === activeAgentIndex;
-
+            {[...AGENT_SPECS, { name: 'Synthesis Agent', desc: 'Combining research briefs into a report' }].map((agent) => {
+              const status = agentStatuses.find((item) => item.name === agent.name);
               return (
-                <div key={idx} className="py-3 flex items-center justify-between gap-3">
-                  <div className="flex items-center space-x-3">
-                    <span className="text-base">{icon}</span>
-                    <div>
-                      <div className="text-xs font-bold text-slate-900">{ag.name}</div>
-                      <div className="text-[11px] text-slate-500">{ag.desc}</div>
-                    </div>
+                <div key={agent.name} className="py-3 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <span>{AGENT_ICONS[agent.name]}</span>
+                    <div><div className="text-sm font-bold text-slate-900">{agent.name}</div><div className="text-xs text-slate-500">{status?.summary || agent.desc}</div></div>
                   </div>
-
-                  <div>
-                    {isCompleted ? (
-                      <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 text-[10px] font-bold">
-                        ✓ Done
-                      </span>
-                    ) : isRunning ? (
-                      <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-bold animate-pulse">
-                        ⟳ Running
-                      </span>
-                    ) : (
-                      <span className="px-2.5 py-1 rounded-full bg-slate-200/70 text-slate-600 border border-slate-300 text-[10px] font-medium">
-                        Queued
-                      </span>
-                    )}
-                  </div>
+                  <span className={`px-2.5 py-1 rounded-full border text-xs font-semibold capitalize ${status?.status === 'completed' ? 'bg-emerald-100 text-emerald-800 border-emerald-300' : status?.status === 'failed' ? 'bg-red-100 text-red-800 border-red-300' : status?.status === 'partial' ? 'bg-amber-100 text-amber-800 border-amber-300' : 'bg-slate-100 text-slate-600 border-slate-300'}`}>
+                    {status?.status || 'queued'}
+                  </span>
                 </div>
               );
             })}
-
-            {/* Synthesis Agent Row */}
-            <div className="py-3 flex items-center justify-between gap-3">
-              <div className="flex items-center space-x-3">
-                <span className="text-base">🧠</span>
-                <div>
-                  <div className="text-xs font-bold text-slate-900">Synthesis Agent (Chief Strategist)</div>
-                  <div className="text-[11px] text-slate-500">Reconciling evidence and assembling structured research note</div>
-                </div>
-              </div>
-
-              <div>
-                {synthesisState === 'done' ? (
-                  <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 text-[10px] font-bold">
-                    ✓ Done
-                  </span>
-                ) : synthesisState === 'running' ? (
-                  <span className="px-2.5 py-1 rounded-full bg-blue-100 text-blue-800 border border-blue-300 text-[10px] font-bold animate-pulse">
-                    ⟳ Synthesizing
-                  </span>
-                ) : (
-                  <span className="px-2.5 py-1 rounded-full bg-slate-200/70 text-slate-600 border border-slate-300 text-[10px] font-medium">
-                    Queued
-                  </span>
-                )}
-              </div>
-            </div>
           </div>
-
-          <div className="text-center text-xs text-slate-500">
-            {synthesisState === 'running'
-              ? 'Finalizing research dossier on Groq...'
-              : `Executing stage: ${AGENT_SPECS[Math.min(activeAgentIndex, AGENT_SPECS.length - 1)].name}...`}
-          </div>
+          <div className="text-center text-xs text-slate-500">{connectionMessage || 'Statuses update as each stage reports its result. Research stages run concurrently.'}</div>
         </div>
       )}
 

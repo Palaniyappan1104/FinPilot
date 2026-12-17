@@ -37,10 +37,12 @@ export const MultiAgentPage: React.FC = () => {
   const activeTicker = (customTicker.trim() || selectedStock.ticker).toUpperCase();
   const activeName = customTicker.trim() ? customTicker.toUpperCase() : selectedStock.name;
 
-  const templatedPrompt = `Perform an institutional multi-specialist research pass on ${activeName} (${activeTicker}), focusing specifically on:
-1. Fundamental Valuation, Capital Structure & Margins
-2. Technical Momentum, Indicator Readings (RSI/MACD/SMAs) & Price Trend
-3. News Flow, Headline Catalysts & Market Sentiment`;
+  const templatedPrompt = `Perform a multi-specialist research pass on ${activeName} (${activeTicker}), covering:
+1. Investor mandate and constraints
+2. Technical momentum, indicators and price trend
+3. Fundamental valuation, capital structure and margins
+4. News flow, catalysts and market sentiment
+5. Risk assessment and potential mitigations`;
 
   const handleRunSpecialists = async () => {
     setIsRunning(true);
@@ -54,7 +56,7 @@ export const MultiAgentPage: React.FC = () => {
         target_company: activeName,
       });
       setResult(res);
-      saveReport(res, `3-Specialist Analysis on ${activeTicker}`);
+      saveReport(res, `Multi-Agent Analysis on ${activeTicker}`);
     } catch (err: any) {
       setErrorMsg(`Specialist pipeline failed: ${err.message || 'Check server connection'}`);
     } finally {
@@ -80,7 +82,7 @@ export const MultiAgentPage: React.FC = () => {
             Multi-Agent Specialist Pipeline
           </h1>
           <p className="text-xs text-slate-200 max-w-2xl leading-relaxed">
-            Select a stock to dispatch the 3 primary specialist agents (Fundamental, Technical, News & Sentiment) via structured prompts and inspect their combined synthesis.
+            Select a stock to run five research stages in parallel, followed by a synthesis of their findings.
           </p>
         </div>
 
@@ -98,7 +100,7 @@ export const MultiAgentPage: React.FC = () => {
           ) : (
             <>
               <Sparkles className="w-4 h-4" />
-              <span>Run 3-Agent Pipeline</span>
+              <span>Run 5-Agent Pipeline</span>
             </>
           )}
         </button>
@@ -170,7 +172,7 @@ export const MultiAgentPage: React.FC = () => {
               </span>
             </div>
             <p className="text-xs text-slate-500">
-              This prompt automatically binds target equity facts and orchestrates the 3 specialist agents concurrently:
+              This request guides the analysis. The backend gathers market data, runs five research stages, and synthesizes their briefs:
             </p>
 
             <pre className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 font-mono text-xs whitespace-pre-wrap leading-relaxed">
@@ -179,11 +181,13 @@ export const MultiAgentPage: React.FC = () => {
           </div>
 
           <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-            <span>Specialists active:</span>
-            <div className="flex items-center space-x-2">
+            <span>Research stages:</span>
+            <div className="flex flex-wrap justify-end gap-2">
+              <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 text-[10px] font-bold">Investor Profile</span>
               <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-bold">Fundamental</span>
               <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">Technical</span>
               <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-bold">News & Sentiment</span>
+              <span className="px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-bold">Risk</span>
             </div>
           </div>
         </div>
@@ -194,8 +198,8 @@ export const MultiAgentPage: React.FC = () => {
         <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-4 shadow-xs animate-pulse">
           <Clock className="w-8 h-8 text-blue-600 animate-spin mx-auto" />
           <div>
-            <h3 className="text-base font-bold text-slate-900">Running 3 Specialist Agents for {activeTicker}...</h3>
-            <p className="text-xs text-slate-500 mt-1">Fetching live market data via yfinance, executing Groq specialist passes, and synthesizing combined takeaway.</p>
+            <h3 className="text-base font-bold text-slate-900">Running research for {activeTicker}...</h3>
+            <p className="text-xs text-slate-500 mt-1">Fetching market data, running five research stages, and synthesizing the report. Stage progress is available when the analysis finishes.</p>
           </div>
         </div>
       )}
@@ -203,6 +207,21 @@ export const MultiAgentPage: React.FC = () => {
       {/* Results View */}
       {result && !isRunning && (
         <div className="space-y-6 animate-fadeIn">
+          <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-3">
+            <h3 className="text-base font-bold text-slate-900">Research stage results</h3>
+            <p className="text-sm text-slate-500">Statuses are reported by the backend after the analysis completes.</p>
+            {(result.agent_statuses || []).map((agent) => (
+              <details key={agent.name} className="rounded-xl border border-slate-200 bg-slate-50">
+                <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-slate-800 flex justify-between gap-3">
+                  <span>{agent.name}</span><span className="capitalize text-slate-500">{agent.status}</span>
+                </summary>
+                <div className="border-t border-slate-200 bg-white px-4 py-4 text-sm leading-relaxed text-slate-700 whitespace-pre-line">
+                  <p className="mb-3 text-slate-500">{agent.summary}</p>
+                  {getBrief(agent.name) || (agent.name === 'Synthesis Agent' ? result.final_verdict : 'No brief available.')}
+                </div>
+              </details>
+            ))}
+          </div>
           {/* Combined Synthesis Banner */}
           <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 space-y-4 shadow-xs">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
@@ -239,7 +258,8 @@ export const MultiAgentPage: React.FC = () => {
             )}
           </div>
 
-          {/* 3 Specialist Outputs Grid */}
+          <h3 className="text-base font-bold text-slate-900">Highlights from the synthesized report</h3>
+          {/* Selected sections of the synthesized report */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             {/* 1. Fundamental Analyst Card */}
             <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-4 flex flex-col justify-between shadow-xs">

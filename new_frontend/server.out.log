@@ -1,0 +1,27 @@
+
+> finpilot-new-frontend@0.1.0 dev
+> vite --host 127.0.0.1
+
+
+  VITE v5.4.21  ready in 2412 ms
+
+  ➜  Local:   http://127.0.0.1:5174/
+7:20:36 pm [vite] hmr update /src/App.tsx, /src/index.css
+7:20:36 pm [vite] hmr update /src/components/navigation/Sidebar.tsx, /src/index.css
+7:29:52 pm [vite] hmr update /src/components/report/ReportDossier.tsx, /src/index.css
+7:35:12 pm [vite] hmr update /src/components/report/ReportDossier.tsx, /src/index.css
+7:35:30 pm [vite] hmr update /src/components/report/ReportDossier.tsx, /src/index.css
+7:43:30 pm [vite] hmr update /src/pages/MultiAgentPage.tsx, /src/index.css
+7:43:37 pm [vite] hmr update /src/pages/MultiAgentPage.tsx, /src/index.css
+7:44:52 pm [vite] hmr update /src/pages/DocumentsPage.tsx, /src/index.css
+7:45:09 pm [vite] hmr update /src/pages/DocumentsPage.tsx, /src/index.css
+7:56:19 pm [vite] hmr update /src/index.css, /src/pages/MultiAgentPage.tsx, /src/pages/NewAnalysisPage.tsx
+7:56:49 pm [vite] hmr update /src/pages/NewAnalysisPage.tsx, /src/index.css
+7:57:30 pm [vite] hmr update /src/pages/NewAnalysisPage.tsx, /src/index.css
+7:57:44 pm [vite] hmr update /src/pages/NewAnalysisPage.tsx, /src/index.css
+8:08:30 pm [vite] hmr update /src/components/report/ReportDossier.tsx, /src/index.css
+8:11:27 pm [vite] hmr update /src/components/report/ReportDossier.tsx, /src/index.css
+8:17:06 pm [vite] hmr update /src/components/navigation/Header.tsx, /src/index.css
+8:17:06 pm [vite] hmr update /src/components/navigation/Sidebar.tsx, /src/index.css
+8:42:43 pm [vite] ✨ new dependencies optimized: react-markdown, remark-gfm, marked, pdfmake/build/pdfmake, pdfmake/build/vfs_fonts
+8:42:43 pm [vite] ✨ optimized dependencies changed. reloading

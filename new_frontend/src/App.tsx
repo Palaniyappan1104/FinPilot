@@ -1,11 +1,8 @@
 import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AppContextProvider } from './context/AppContext';
-import { AuthContextProvider } from './context/AuthContext';
 import { AppLayout } from './layouts/AppLayout';
-import { ProtectedRoute } from './components/common/ProtectedRoute';
 
-import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { NewAnalysisPage } from './pages/NewAnalysisPage';
 import { MultiAgentPage } from './pages/MultiAgentPage';
@@ -15,18 +12,15 @@ import { ProfilePage } from './pages/ProfilePage';
 
 export const App: React.FC = () => {
   return (
-    <AuthContextProvider>
       <AppContextProvider>
         <BrowserRouter>
           <Routes>
-            {/* Public: Login / Signup */}
-            <Route path="/login" element={<LoginPage />} />
+            <Route path="/login" element={<Navigate to="/" replace />} />
 
             {/* Protected: All app routes */}
             <Route
               path="/*"
               element={
-                <ProtectedRoute>
                   <AppLayout>
                     <Routes>
                       {/* Dashboard */}
@@ -53,13 +47,11 @@ export const App: React.FC = () => {
                       <Route path="*" element={<Navigate to="/" replace />} />
                     </Routes>
                   </AppLayout>
-                </ProtectedRoute>
               }
             />
           </Routes>
         </BrowserRouter>
       </AppContextProvider>
-    </AuthContextProvider>
   );
 };
 
